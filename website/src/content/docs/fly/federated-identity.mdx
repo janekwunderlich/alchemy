@@ -40,6 +40,21 @@ A token lasts 10 minutes. The socket answers only root, the default user
 in the images Alchemy builds. A Service whose image switches to another
 user fails its first cross-cloud call with `OidcTokenError`.
 
+## Use your own image
+
+A program you deploy yourself can ask the Machine for an ID token without
+declaring a `Fly.Service`. Use the audience the receiving service expects.
+
+```typescript
+import { oidcToken } from "@alchemy.run/fly/Oidc";
+
+export const identity = oidcToken("https://example.com");
+```
+
+Running the Effect requests a fresh token from `/.fly/api`. The result is
+a redacted string. A process without socket access fails with
+`OidcTokenError`. This requires no Fly deployment token.
+
 ## Call AWS
 
 Bind an S3 bucket to a Service:

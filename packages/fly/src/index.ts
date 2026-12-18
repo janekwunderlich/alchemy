@@ -33,6 +33,7 @@ export * from "./ListSecretsHttp.ts";
 export * from "./Machine.ts";
 export * from "./Metadata.ts";
 export * from "./MountVolume.ts";
+export { oidcToken } from "./Oidc.ts";
 export { ServicePortConflict } from "./ports.ts";
 export * from "./Postgres.ts";
 export * from "./ConnectPostgres.ts";
