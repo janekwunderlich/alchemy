@@ -138,6 +138,7 @@
     "@alchemy.run/effect-cluster": "workspace:*",
     "@alchemy.run/modal": "workspace:*",
     "@alchemy.run/rivet": "workspace:*",
+    "@distilled.cloud/anthropic": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
     "@effect/ai-openai": "catalog:",
     "@types/bun": "catalog:",
@@ -154,6 +155,7 @@
     "@alchemy.run/effect-cluster": "workspace:*",
     "@alchemy.run/modal": "workspace:*",
     "@alchemy.run/rivet": "workspace:*",
+    "@distilled.cloud/anthropic": "workspace:*",
     "@effect/ai-anthropic": "catalog:",
     "@effect/ai-openai": "catalog:",
     "alchemy": "workspace:*",
@@ -182,6 +184,9 @@
       "optional": true
     },
     "@alchemy.run/rivet": {
+      "optional": true
+    },
+    "@distilled.cloud/anthropic": {
       "optional": true
     },
     "@effect/ai-anthropic": {

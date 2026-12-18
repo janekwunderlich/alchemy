@@ -1,4 +1,4 @@
-import { enroll, type TailscaleEnrollment } from "@alchemy.run/fly/internal/Tailscale";
+import { enroll, type Enrollment } from "@alchemy.run/tailscale/Enroll";
 import { describe, expect, test } from "@alchemy.run/test";
 import { BunServices } from "@effect/platform-bun";
 import { OidcTokenError } from "alchemy/RuntimeContext";
@@ -18,7 +18,7 @@ const login = { BackendState: "NeedsLogin" };
 const machine = Effect.fn(function* (before: object, after: object = ready) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "fly-device-" });
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: "tailscale-device-" });
   const binary = path.join(dir, "tailscale");
   const calls = path.join(dir, "calls");
   yield* fs.writeFileString(calls, "");
@@ -53,11 +53,12 @@ esac
     binary,
     audiences,
     calls: fs.readFileString(calls),
-    join: (input: TailscaleEnrollment = config) => enroll(input, issue, binary),
+    join: (input: Omit<Enrollment, "oidcToken"> = config) =>
+      enroll({ binary, ...input, oidcToken: issue }),
   };
 });
 
-describe("Fly device enrollment", { tags: ["unit", "provider:fly"] }, () => {
+describe("Tailscale device enrollment", { tags: ["unit", "provider:tailscale"] }, () => {
   test.effect(
     "a fresh device passes one assertion by stdin and verifies the resulting connection",
     () =>
@@ -77,29 +78,41 @@ describe("Fly device enrollment", { tags: ["unit", "provider:fly"] }, () => {
   test.effect("persistent enrollment chooses the local socket without requesting preapproval", () =>
     Effect.gen(function* () {
       const device = yield* machine(login);
-      yield* device.join({ ...config, socket: "/run/tailscale/test.sock", ephemeral: false });
+      yield* device.join({
+        ...config,
+        socket: "/run/tailscale/test.sock",
+        ephemeral: false,
+        audience: "custom-aud",
+        acceptDns: true,
+      });
       const calls = yield* device.calls;
       expect(calls).toContain("--socket=/run/tailscale/test.sock up");
       expect(calls).toContain("--client-id=public_id?ephemeral=false ");
       expect(calls).not.toContain("preauthorized");
+      expect(calls).toContain("--accept-dns=true");
+      expect(device.audiences).toEqual(["custom-aud"]);
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
   test.effect(
-    "a refused or malformed Fly assertion fails before up without logging its contents",
+    "a refused or malformed host assertion fails before up without logging its contents",
     () =>
       Effect.gen(function* () {
         const device = yield* machine(login);
         const refused = yield* Effect.flip(
-          enroll(
-            config,
-            () => Effect.fail(new OidcTokenError({ message: "diagnostic value" })),
-            device.binary,
-          ),
+          enroll({
+            ...config,
+            binary: device.binary,
+            oidcToken: () => Effect.fail(new OidcTokenError({ message: "diagnostic value" })),
+          }),
         );
-        expect(refused.message).toBe("Fly could not issue a Machine identity.");
+        expect(refused.message).toBe("The host could not issue an OIDC token.");
         const bad = yield* Effect.flip(
-          enroll(config, () => Effect.succeed(Redacted.make("diagnostic value")), device.binary),
+          enroll({
+            ...config,
+            binary: device.binary,
+            oidcToken: () => Effect.succeed(Redacted.make("diagnostic value")),
+          }),
         );
         expect(bad.message).not.toContain("diagnostic value");
         expect(yield* device.calls).not.toContain("up ");
@@ -127,7 +140,7 @@ describe("Fly device enrollment", { tags: ["unit", "provider:fly"] }, () => {
         { ...ready, Self: null },
       ]) {
         const device = yield* machine(state);
-        expect((yield* Effect.flip(device.join()))._tag).toBe("Fly.TailscaleEnrollmentError");
+        expect((yield* Effect.flip(device.join()))._tag).toBe("Tailscale.EnrollmentError");
         expect(device.audiences).toEqual([]);
         expect(yield* device.calls).not.toContain("up ");
       }
@@ -158,6 +171,8 @@ describe("Fly device enrollment", { tags: ["unit", "provider:fly"] }, () => {
         { ...config, clientId: "test?preauthorized=true" },
         { ...config, tag: "tag:reader,tag:admin" },
         { ...config, tailnet: "-" },
+        { ...config, binary: "./bad" },
+        { ...config, audience: " " },
       ]) {
         expect((yield* Effect.flip(device.join(input))).message).toContain("client ID");
       }

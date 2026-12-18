@@ -14,7 +14,10 @@
     "deploy": "alchemy deploy"
   },
   "dependencies": {
+    "@alchemy.run/ai": "workspace:*",
     "@alchemy.run/fly": "workspace:*",
+    "@alchemy.run/tailscale": "workspace:*",
+    "@distilled.cloud/anthropic": "workspace:*",
     "@effect/platform-node": "catalog:",
     "alchemy": "workspace:*",
     "effect": "catalog:"

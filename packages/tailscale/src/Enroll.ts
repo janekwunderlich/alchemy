@@ -1,26 +1,34 @@
+import type { BaseRuntimeContext } from "alchemy/RuntimeContext";
 import { reveal } from "alchemy/Util/Redaction";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { audienceFor, isClientId, Tailnet, TailscaleTag } from "./identity/config.ts";
-import type { flyOidcToken } from "./Oidc.ts";
+import { isClientId, Tailnet, TailscaleTag } from "./internal/Identity.ts";
 
-export class TailscaleEnrollmentError extends Data.TaggedError("Fly.TailscaleEnrollmentError")<{
+export class EnrollmentError extends Data.TaggedError("Tailscale.EnrollmentError")<{
   message: string;
 }> {}
 
-export interface TailscaleEnrollment {
+export interface Enrollment {
+  /** Issues a short-lived OIDC assertion for the identity's audience. */
+  readonly oidcToken: NonNullable<BaseRuntimeContext["oidcToken"]>;
+  /** Audience returned by Tailscale. Defaults to api.tailscale.com/<clientId>. */
+  readonly audience?: string;
+  /** Absolute path to the CLI, for example /app/tailscale. Defaults to tailscale on the system path. */
+  readonly binary?: string;
+  /** Accept DNS settings from the tailnet on first login. @default false */
+  readonly acceptDns?: boolean;
   /** The public client ID of a federated identity. */
   readonly clientId: string;
   /** The tailnet's stable ID or name, checked even on an existing connection. */
   readonly tailnet: string;
-  /** The single tag granted to this Machine. */
+  /** The single tag granted to this device. */
   readonly tag: string;
   /** Override the local tailscaled Unix socket path. */
   readonly socket?: string;
-  /** Use false only for a Machine with persistent tailscaled state. Defaults to true. */
+  /** Use false only for a device with persistent tailscaled state. @default true */
   readonly ephemeral?: boolean;
 }
 
@@ -37,7 +45,7 @@ const Status = Schema.Struct({
   }).pipe(Schema.NullOr, Schema.optional),
 }).pipe(Schema.fromJsonString);
 
-const failed = (message: string) => new TailscaleEnrollmentError({ message });
+const failed = (message: string) => new EnrollmentError({ message });
 
 const execution = {
   env: { PATH: "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin" },
@@ -69,19 +77,36 @@ const settled = Effect.fn(function* (binary: string, flags: string[]) {
   }
 });
 
+const absolutePath = (path: string) => path.startsWith("/") && !path.includes("\0");
+
+/**
+ * Join a running tailscaled daemon on first boot, or verify its saved identity.
+ * A stopped, expired or mismatched device needs an operator's attention.
+ */
 export const enroll = Effect.fn(
-  function* (config: TailscaleEnrollment, issue: typeof flyOidcToken, binary: string) {
-    const { clientId, tailnet, tag, socket, ephemeral = true } = config;
+  function* (config: Enrollment) {
+    const {
+      clientId,
+      tailnet,
+      tag,
+      socket,
+      ephemeral = true,
+      acceptDns = false,
+      binary = "tailscale",
+      audience = "api.tailscale.com/" + clientId,
+    } = config;
     if (
       !isClientId(clientId) ||
       !Schema.is(Tailnet)(tailnet) ||
       !Schema.is(TailscaleTag)(tag) ||
       typeof ephemeral !== "boolean" ||
-      (socket !== undefined &&
-        (typeof socket !== "string" || !socket.startsWith("/") || socket.includes("\0")))
+      typeof acceptDns !== "boolean" ||
+      !/^\S+$/.test(audience) ||
+      (config.binary !== undefined && !absolutePath(binary)) ||
+      (socket !== undefined && !absolutePath(socket))
     )
       return yield* failed(
-        "Expected a Tailscale federated client ID, tailnet, one tag and a local socket.",
+        "Expected a Tailscale federated client ID, audience, tailnet, one tag and absolute local paths.",
       );
 
     const flags = socket ? ["--socket=" + socket] : [];
@@ -91,12 +116,12 @@ export const enroll = Effect.fn(
         return yield* failed(
           "An existing device needs reauthentication. Inspect it before enrolling again.",
         );
-      const token = yield* issue(audienceFor(clientId)).pipe(
-        Effect.mapError(() => failed("Fly could not issue a Machine identity.")),
-      );
+      const token = yield* config
+        .oidcToken(audience)
+        .pipe(Effect.mapError(() => failed("The host could not issue an OIDC token.")));
       const jwt = reveal(token);
       if (jwt.length > 32768 || !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(jwt))
-        return yield* failed("Fly returned an invalid Machine identity.");
+        return yield* failed("The host returned an invalid OIDC token.");
 
       // Node's stdio pipe can be a socket on Linux. Tailscale reopens /dev/stdin
       // by path, so give it a POSIX pipe. No credential is an argument or env var.
@@ -110,7 +135,7 @@ export const enroll = Effect.fn(
           ...flags,
           "up",
           "--login-server=https://controlplane.tailscale.com",
-          "--accept-dns=false",
+          "--accept-dns=" + acceptDns,
           "--client-id=" + clientId + "?ephemeral=" + ephemeral,
           "--id-token=file:/dev/stdin",
           "--advertise-tags=" + tag,

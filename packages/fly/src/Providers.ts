@@ -44,7 +44,6 @@ import { Sprite, SpriteProvider } from "./Sprite.ts";
 import { VerifyHttp } from "./VerifyHttp.ts";
 import { VolumeSnapshot, VolumeSnapshotProvider } from "./VolumeSnapshot.ts";
 import { AssetDeployment, AssetDeploymentProvider } from "./Website/AssetDeployment.ts";
-import { WorkloadIdentityGrant, WorkloadIdentityGrantProvider } from "./WorkloadIdentityGrant.ts";
 import { WriteCertificatesHttp } from "./WriteCertificatesHttp.ts";
 import { WriteRedisHttp } from "./WriteRedisHttp.ts";
 import { WriteSecretHttp } from "./WriteSecretHttp.ts";
@@ -99,7 +98,6 @@ export const providers = () =>
       Sprite,
       VolumeSnapshot,
       WebsiteServer,
-      WorkloadIdentityGrant,
     ]),
   ).pipe(
     Layer.provide(
@@ -119,7 +117,6 @@ export const providers = () =>
         SpriteProvider(),
         VolumeSnapshotProvider(),
         WebsiteServerProvider(),
-        WorkloadIdentityGrantProvider(),
       ),
     ),
     // The binding layers are mutually independent — they all draw on the

@@ -6864,9 +6864,18 @@ importers:
 
   examples/fly-workload-identity:
     dependencies:
+      '@alchemy.run/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@alchemy.run/fly':
         specifier: workspace:*
         version: link:../../packages/fly
+      '@alchemy.run/tailscale':
+        specifier: workspace:*
+        version: link:../../packages/tailscale
+      '@distilled.cloud/anthropic':
+        specifier: workspace:*
+        version: link:../../submodules/distilled/packages/anthropic
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)(redis@6.2.1(@opentelemetry/api@1.10.0))
@@ -10593,6 +10602,9 @@ importers:
       '@alchemy.run/rivet':
         specifier: workspace:*
         version: link:../rivet
+      '@distilled.cloud/anthropic':
+        specifier: workspace:*
+        version: link:../../submodules/distilled/packages/anthropic
       '@effect/ai-anthropic':
         specifier: 'catalog:'
         version: 4.2.0(effect@4.2.0)
@@ -12769,6 +12781,9 @@ importers:
       '@alchemy.run/stripe':
         specifier: workspace:*
         version: link:../stripe
+      '@alchemy.run/tailscale':
+        specifier: workspace:*
+        version: link:../tailscale
       '@alchemy.run/test':
         specifier: workspace:*
         version: link:../alchemy-test
@@ -12796,6 +12811,9 @@ importers:
       '@distilled.cloud/acme':
         specifier: workspace:*
         version: link:../../submodules/distilled/packages/acme
+      '@distilled.cloud/anthropic':
+        specifier: workspace:*
+        version: link:../../submodules/distilled/packages/anthropic
       '@distilled.cloud/archil':
         specifier: workspace:*
         version: link:../../submodules/distilled/packages/archil
@@ -12877,6 +12895,9 @@ importers:
       '@distilled.cloud/stripe':
         specifier: workspace:*
         version: link:../../submodules/distilled/packages/stripe
+      '@distilled.cloud/tailscale':
+        specifier: workspace:*
+        version: link:../../submodules/distilled/packages/tailscale
       '@distilled.cloud/turso':
         specifier: workspace:*
         version: link:../../submodules/distilled/packages/turso
@@ -13724,6 +13745,25 @@ importers:
       '@alchemy.run/aws':
         specifier: workspace:*
         version: link:../aws
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.3
+      alchemy:
+        specifier: workspace:*
+        version: link:../alchemy
+      effect:
+        specifier: 4.2.0
+        version: 4.2.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.0-beta
+
+  packages/tailscale:
+    dependencies:
+      '@distilled.cloud/tailscale':
+        specifier: workspace:*
+        version: link:../../submodules/distilled/packages/tailscale
+    devDependencies:
       '@types/bun':
         specifier: 'catalog:'
         version: 1.4.3

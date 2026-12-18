@@ -10,6 +10,8 @@
   },
   "references": [
     { "path": "../../packages/alchemy/tsconfig.json" },
-    { "path": "../../packages/fly/tsconfig.json" }
+    { "path": "../../packages/ai/tsconfig.json" },
+    { "path": "../../packages/fly/tsconfig.json" },
+    { "path": "../../packages/tailscale/tsconfig.json" }
   ]
 }
