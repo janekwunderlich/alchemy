@@ -87,6 +87,12 @@
       "path": "./submodules/distilled/packages/acme/tsconfig.json"
     },
     {
+      "path": "./submodules/distilled/packages/anthropic/tsconfig.json"
+    },
+    {
+      "path": "./submodules/distilled/packages/tailscale/tsconfig.json"
+    },
+    {
       "path": "./submodules/distilled/packages/zerossl/tsconfig.json"
     },
     // Consolidated Cloudflare runtime, framework, and test-tool projects.
@@ -146,6 +152,9 @@
     },
     {
       "path": "./packages/proton-pass/tsconfig.json"
+    },
+    {
+      "path": "./packages/tailscale/tsconfig.json"
     },
     {
       "path": "./packages/turso/tsconfig.json"
@@ -726,6 +735,9 @@
     },
     {
       "path": "./examples/fly-service/tsconfig.json"
+    },
+    {
+      "path": "./examples/fly-workload-identity/tsconfig.json"
     },
     {
       "path": "./examples/fly-website-vite/tsconfig.json"

@@ -54,6 +54,21 @@ const sourceRoots: SourceRoot[] = [
     sourceDisplayPrefix: "packages/drizzle/src",
   },
   {
+    srcRoot: "packages/ai/src/Anthropic",
+    providerPrefix: "Anthropic",
+    sourceDisplayPrefix: "packages/ai/src/Anthropic",
+  },
+  {
+    srcRoot: "packages/ai/src/OpenAI",
+    providerPrefix: "OpenAI",
+    sourceDisplayPrefix: "packages/ai/src/OpenAI",
+  },
+  {
+    srcRoot: "packages/tailscale/src",
+    providerPrefix: "Tailscale",
+    sourceDisplayPrefix: "packages/tailscale/src",
+  },
+  {
     srcRoot: "packages/acme/src",
     providerPrefix: "ACME",
     sourceDisplayPrefix: "packages/acme/src",

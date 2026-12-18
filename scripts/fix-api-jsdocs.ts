@@ -20,6 +20,8 @@ const packages = [
   "git",
   "drizzle",
   "acme",
+  "ai",
+  "tailscale",
   "axiom",
   "doppler",
   "infisical",

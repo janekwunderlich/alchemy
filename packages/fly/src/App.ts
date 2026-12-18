@@ -3,6 +3,7 @@ import * as machines from "@distilled.cloud/fly-io/machines";
 import * as Retry from "@distilled.cloud/fly-io/Retry";
 import { Unowned } from "alchemy/AdoptPolicy";
 import { isResolved } from "alchemy/Diff";
+import * as Output from "alchemy/Output";
 import * as Provider from "alchemy/Provider";
 import { Resource, type ResourceBinding } from "alchemy/Resource";
 import * as Data from "effect/Data";
@@ -13,6 +14,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import { resolveOrgSlug } from "./Environment.ts";
+import { flyOidcIssuer } from "./internal/Oidc.ts";
 import type { MachineService } from "./Machine.ts";
 import {
   createFlyAppName,
@@ -69,6 +71,8 @@ export type App = Resource<
     appName: string;
     /** Fly internal numeric id, if the API returned one. */
     internalNumericId: number | undefined;
+    /** Numeric organization ID used by the org_id claim in Machine tokens. */
+    organizationNumericId: number | undefined;
     /** Isolated network name, if set. */
     network: string | undefined;
     /** Observed status (e.g. `deployed`, `pending`). */
@@ -86,6 +90,47 @@ export type App = Resource<
   Providers,
   AppLookup
 >;
+
+type AppIdentitySource = Pick<
+  App["Attributes"],
+  "orgSlug" | "appName" | "internalNumericId" | "organizationNumericId"
+>;
+
+/**
+ * Match Machines of one Fly App, including Machines added later. Both numeric
+ * IDs are required so reusing a deleted app's name cannot inherit its access.
+ */
+export const appIdentity = (app: App | Output.Output<AppIdentitySource, never>) => {
+  // A lookup is itself an Output. Resolve the whole app once so a replacement
+  // cannot mix attributes from separate requests.
+  const source: Output.Output<AppIdentitySource, never> = Output.isOutput(app)
+    ? app
+    : Output.of(app);
+  return Output.map(
+    source,
+    ({ orgSlug: org, appName: name, internalNumericId: appId, organizationNumericId: orgId }) => {
+      if (
+        !org ||
+        !name ||
+        !appId ||
+        !orgId ||
+        !Number.isSafeInteger(appId) ||
+        !Number.isSafeInteger(orgId) ||
+        appId < 1 ||
+        orgId < 1
+      ) {
+        throw new Error(
+          "Fly must return the App and organization names and numeric IDs for federation.",
+        );
+      }
+      return {
+        issuer: flyOidcIssuer(org),
+        subject: org + ":" + name + ":*",
+        claims: { org_id: String(orgId), app_id: String(appId), app_name: name },
+      };
+    },
+  );
+};
 
 /**
  * Props for {@link App.lookup}: find an App this stack doesn't manage by
@@ -242,6 +287,7 @@ const toAttrs = (app: FlyApp, fallbackName?: string): App["Attributes"] => {
     appId: app.id ?? appName,
     appName,
     internalNumericId: app.internal_numeric_id,
+    organizationNumericId: app.organization?.internal_numeric_id,
     network: app.network,
     status: app.status,
     orgSlug: app.organization?.slug,
@@ -484,7 +530,14 @@ const validateServicePorts = (
 
 export const AppProvider = () =>
   Provider.succeed(App, {
-    stables: ["appId", "appName", "orgSlug", "network", "internalNumericId"],
+    stables: [
+      "appId",
+      "appName",
+      "orgSlug",
+      "network",
+      "internalNumericId",
+      "organizationNumericId",
+    ],
 
     diff: Effect.fn(function* ({ id, news, olds, output, newBindings }) {
       // At plan time, including for an App created in the same deploy.
