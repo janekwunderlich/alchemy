@@ -107,7 +107,7 @@ On OpenAI, use `AIOpenAI.Model` from `@alchemy.run/ai/OpenAI`, with `@effect/ai-
 export const FastLive = AIOpenAI.Model(Fast, { model: "gpt-5.4-mini" });
 ```
 
-On Fly Services, pass `workloadIdentity` with the configured OIDC audience and provider IDs to either model. For a self-deployed Machine, also pass `oidcToken` from `@alchemy.run/fly/Oidc` inside `workloadIdentity`. Omit `apiKey` and `apiUrl`.
+On Fly Services and Cloudflare Workers, pass `workloadIdentity` with the configured OIDC audience and provider IDs to either model. For a self-deployed Machine, also pass `oidcToken` from `@alchemy.run/fly/Oidc` inside `workloadIdentity`. Omit `apiKey` and `apiUrl`.
 
 `AI.DefaultModel(Smart)` is required by every process. A mentioned model can be chosen at `start`, per message (`{ model: Fast }`), or by a session when it starts another.
 

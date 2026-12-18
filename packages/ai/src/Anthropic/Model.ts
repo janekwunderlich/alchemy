@@ -3,34 +3,33 @@
  *
  * @module
  */
-import { AnthropicClient, AnthropicLanguageModel } from "@effect/ai-anthropic";
+import {
+  AnthropicClient,
+  AnthropicLanguageModel,
+  AnthropicWorkloadIdentity,
+} from "@effect/ai-anthropic";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import {
-  type OidcSource,
-  type WithWorkloadIdentity,
-  identifier,
-  invalidIdentity,
-  validSource,
-  workloadClient,
-} from "../internal/WorkloadIdentity.ts";
+import { type OidcSource, identityTokenFor, workloadHttp } from "../internal/WorkloadIdentity.ts";
 import type { List } from "../Middleware.ts";
 import type { ModelClass, ModelOptions as HarnessOptions } from "../Model.ts";
 
 /** Public identifiers for a preconfigured Anthropic federation trust. */
 export interface WorkloadIdentity extends OidcSource {
+  /** UUID of the Anthropic organization. */
   readonly organizationId: string;
+  /** The federation rule (fdrl_...) that authorizes this identity. */
   readonly federationRuleId: string;
-  /** When specified, must match the rule's service account. */
+  /** If specified, must match the rule’s service account (svac_...). */
   readonly serviceAccountId?: string;
-  /** Required for rules covering multiple workspaces. */
+  /** Select a workspace (wrkspc_...) when the rule covers several. */
   readonly workspaceId?: string;
 }
 
-/** Which of Anthropic's models answers, and with what key and parameters. */
+/** Which of Anthropic's models answers, and how to authenticate. */
 export interface ModelOptions extends HarnessOptions {
   /** The model's id at Anthropic, e.g. `"claude-opus-5-5"`. */
   readonly model: (string & {}) | AnthropicLanguageModel.Model;
@@ -47,6 +46,8 @@ export interface ModelOptions extends HarnessOptions {
    * @default Anthropic's own API
    */
   readonly apiUrl?: string;
+  /** Exchange a host OIDC assertion for short-lived access. Omit `apiKey` and `apiUrl`. */
+  readonly workloadIdentity?: WorkloadIdentity;
   /** Request parameters every call is made with: `max_tokens, temperature`, and the rest of Anthropic's. */
   readonly parameters?: Omit<typeof AnthropicLanguageModel.Config.Service, "model">;
 }
@@ -101,49 +102,26 @@ export interface ModelOptions extends HarnessOptions {
  */
 export const Model = <Self, const Ms extends List = List>(
   model: ModelClass<Self, string, Ms>,
-  {
-    model: id,
-    apiKey,
-    workloadIdentity: identity,
-    apiUrl,
-    parameters,
-    ...harness
-  }: WithWorkloadIdentity<ModelOptions, WorkloadIdentity>,
+  { model: id, apiKey, workloadIdentity: identity, apiUrl, parameters, ...harness }: ModelOptions,
 ): Layer.Layer<Self, Config.ConfigError> =>
   Layer.unwrap(
     Effect.gen(function* () {
       const languageModel = AnthropicLanguageModel.layer({ model: id, config: parameters });
       if (identity !== undefined) {
-        if (
-          apiKey !== undefined ||
-          apiUrl !== undefined ||
-          !validSource(identity) ||
-          !identifier(identity.organizationId) ||
-          !identifier(identity.federationRuleId) ||
-          (identity.serviceAccountId !== undefined && !identifier(identity.serviceAccountId)) ||
-          (identity.workspaceId !== undefined && !identifier(identity.workspaceId))
-        ) {
-          return yield* Effect.fail(invalidIdentity);
-        }
+        const identityToken = yield* identityTokenFor(identity, apiKey, apiUrl);
         return model.layer(
           languageModel.pipe(
             Layer.provide(AnthropicClient.layer({})),
             Layer.provide(
-              workloadClient({
-                audience: identity.audience,
-                oidcToken: identity.oidcToken,
-                endpoint: "https://api.anthropic.com/v1/oauth/token",
-                modelUrl: "https://api.anthropic.com/v1/messages",
-                body: (jwt) => ({
-                  grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                  assertion: jwt,
-                  federation_rule_id: identity.federationRuleId,
-                  organization_id: identity.organizationId,
-                  service_account_id: identity.serviceAccountId,
-                  workspace_id: identity.workspaceId,
-                }),
+              AnthropicWorkloadIdentity.layer({
+                identityToken,
+                organizationId: identity.organizationId,
+                federationRuleId: identity.federationRuleId,
+                serviceAccountId: identity.serviceAccountId,
+                workspaceId: identity.workspaceId,
               }),
             ),
+            Layer.provide(workloadHttp),
           ),
           harness,
         );

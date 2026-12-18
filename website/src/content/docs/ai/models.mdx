@@ -122,7 +122,7 @@ export const FastLive = AIOpenAI.Model(Fast, {
 
 ## Use workload identity
 
-On a Fly Service, set `workloadIdentity` to use the Machine's [OIDC identity](https://fly.io/docs/security/openid-connect/). The IDs below are public. Use the audience configured for each provider, with a different audience for each trust.
+Set `workloadIdentity` to use the host’s OIDC identity. Each provider needs its own trust rule. Use the exact audience that rule accepts. The IDs below are public.
 
 ```typescript title="src/models.ts"
 import * as AI from "@alchemy.run/ai";
@@ -153,10 +153,12 @@ export const SmartLive = AIAnthropic.Model(Smart, {
 });
 ```
 
-Configure trust before making a request. Use the issuer `https://oidc.fly.io/<org-slug>` and restrict the subject to Machines in the intended app (`<org>:<app>:<machine>`). Grant only the permissions the model needs.
+On a [Fly Machine](https://fly.io/docs/security/openid-connect/), use the issuer `https://oidc.fly.io/<org-slug>` and restrict the subject to Machines in the intended app (`<org>:<app>:<machine>`). Grant only the permissions the model needs.
 
 - [OpenAI](https://developers.openai.com/api/docs/guides/workload-identity-federation) needs a custom OIDC provider and a mapping to a project service account.
 - [Anthropic](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation) needs an issuer and a federation rule targeting a service account. Its `serviceAccountId` is an optional check on that target. Specify `workspaceId` when the rule covers more than one workspace.
+
+On a Cloudflare Worker, Alchemy declares the audience when it constructs the model. Configure the provider to trust the Worker’s issuer and subject. A local Worker has no OIDC binding.
 
 If you [deploy your own image](/fly/federated-identity#use-your-own-image), pass the Machine's token function explicitly. Both model providers accept it.
 
@@ -171,9 +173,9 @@ export const identity = {
 };
 ```
 
-Pass this object as `workloadIdentity`. The first request asks the selected token source for an assertion and exchanges it directly with [OpenAI](https://developers.openai.com/api/reference/workload-identity-federation) or [Anthropic](https://platform.claude.com/docs/en/manage-claude/wif-reference). Concurrent requests on the same language model share the exchange. The next request near expiry gets a fresh token.
+Pass this object as `workloadIdentity`. Effect AI requests a fresh assertion on each exchange with [OpenAI](https://developers.openai.com/api/reference/workload-identity-federation) or [Anthropic](https://platform.claude.com/docs/en/manage-claude/wif-reference). Concurrent requests on the same language model share the exchange. The next request near expiry gets a fresh token.
 
-This mode excludes `apiKey` and `apiUrl`. If the selected token source fails, the request fails without trying another identity or an environment key. For local development without OIDC, provide a separate model Layer with an API key.
+This mode excludes `apiKey` and `apiUrl`. If the selected token source fails, the request fails without trying another identity or an environment key. Only put safe diagnostics in errors from a custom token source. Effect keeps the cause. For local development without OIDC, provide a separate model Layer with an API key.
 
 ## Say what the LLM can take
 

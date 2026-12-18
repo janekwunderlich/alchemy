@@ -3,30 +3,25 @@
  *
  * @module
  */
-import { OpenAiClient, OpenAiLanguageModel } from "@effect/ai-openai";
+import { OpenAiClient, OpenAiLanguageModel, OpenAiWorkloadIdentity } from "@effect/ai-openai";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import {
-  type OidcSource,
-  type WithWorkloadIdentity,
-  identifier,
-  invalidIdentity,
-  validSource,
-  workloadClient,
-} from "../internal/WorkloadIdentity.ts";
+import { type OidcSource, identityTokenFor, workloadHttp } from "../internal/WorkloadIdentity.ts";
 import type { List } from "../Middleware.ts";
 import type { ModelClass, ModelOptions as HarnessOptions } from "../Model.ts";
 
 /** Public identifiers for a preconfigured OpenAI federation trust. */
 export interface WorkloadIdentity extends OidcSource {
+  /** The registered OpenAI identity provider (wip_...). */
   readonly identityProviderId: string;
+  /** The project service account (svc_acct_...) the token acts as. */
   readonly serviceAccountId: string;
 }
 
-/** Which of OpenAI's models answers, and with what key and parameters. */
+/** Which of OpenAI's models answers, and how to authenticate. */
 export interface ModelOptions extends HarnessOptions {
   /** The model's id at OpenAI, e.g. `"gpt-5.4-mini"`. */
   readonly model: (string & {}) | OpenAiLanguageModel.Model;
@@ -43,6 +38,8 @@ export interface ModelOptions extends HarnessOptions {
    * @default OpenAI's own API
    */
   readonly apiUrl?: string;
+  /** Exchange a host OIDC assertion for short-lived access. Omit `apiKey` and `apiUrl`. */
+  readonly workloadIdentity?: WorkloadIdentity;
   /** Request parameters every call is made with: `temperature, reasoning`, and the rest of OpenAI's. */
   readonly parameters?: Omit<typeof OpenAiLanguageModel.Config.Service, "model">;
 }
@@ -83,46 +80,24 @@ export interface ModelOptions extends HarnessOptions {
  */
 export const Model = <Self, const Ms extends List = List>(
   model: ModelClass<Self, string, Ms>,
-  {
-    model: id,
-    apiKey,
-    workloadIdentity: identity,
-    apiUrl,
-    parameters,
-    ...harness
-  }: WithWorkloadIdentity<ModelOptions, WorkloadIdentity>,
+  { model: id, apiKey, workloadIdentity: identity, apiUrl, parameters, ...harness }: ModelOptions,
 ): Layer.Layer<Self, Config.ConfigError> =>
   Layer.unwrap(
     Effect.gen(function* () {
       const languageModel = OpenAiLanguageModel.layer({ model: id, config: parameters });
       if (identity !== undefined) {
-        if (
-          apiKey !== undefined ||
-          apiUrl !== undefined ||
-          !validSource(identity) ||
-          !identifier(identity.identityProviderId) ||
-          !identifier(identity.serviceAccountId)
-        ) {
-          return yield* Effect.fail(invalidIdentity);
-        }
+        const identityToken = yield* identityTokenFor(identity, apiKey, apiUrl);
         return model.layer(
           languageModel.pipe(
             Layer.provide(OpenAiClient.layer({})),
             Layer.provide(
-              workloadClient({
-                audience: identity.audience,
-                oidcToken: identity.oidcToken,
-                endpoint: "https://auth.openai.com/oauth/token",
-                modelUrl: "https://api.openai.com/v1/responses",
-                body: (jwt) => ({
-                  grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-                  subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
-                  subject_token: jwt,
-                  identity_provider_id: identity.identityProviderId,
-                  service_account_id: identity.serviceAccountId,
-                }),
+              OpenAiWorkloadIdentity.layer({
+                identityToken,
+                identityProviderId: identity.identityProviderId,
+                serviceAccountId: identity.serviceAccountId,
               }),
             ),
+            Layer.provide(workloadHttp),
           ),
           harness,
         );

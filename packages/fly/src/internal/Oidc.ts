@@ -38,17 +38,14 @@ export const flyHostBundle = (input: rolldown.InputOptions): rolldown.InputOptio
 });
 
 /** Mint an OIDC token for `audience` from the Machine's `/.fly/api` socket. */
-export const flyOidcToken = (audience: string) => requestOidcToken(FLY_API_SOCKET, audience);
-
-export const requestOidcToken = (
-  socketPath: string,
+export const flyOidcToken = (
   audience: string,
 ): Effect.Effect<Redacted.Redacted<string>, OidcTokenError> =>
   Effect.callback<Redacted.Redacted<string>, OidcTokenError>((resume) => {
     const body = JSON.stringify({ aud: audience });
     const request = http.request(
       {
-        socketPath,
+        socketPath: FLY_API_SOCKET,
         path: "/v1/tokens/oidc",
         method: "POST",
         headers: {
@@ -69,7 +66,7 @@ export const requestOidcToken = (
             resume(
               Effect.fail(
                 new OidcTokenError({
-                  message: `${FLY_API_SOCKET} returned HTTP ${response.statusCode} without an OIDC token`,
+                  message: `${FLY_API_SOCKET} returned HTTP ${response.statusCode} for an OIDC token: ${text.slice(0, 200)}`,
                 }),
               ),
             );
