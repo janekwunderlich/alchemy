@@ -728,6 +728,9 @@
       "path": "./examples/fly-service/tsconfig.json"
     },
     {
+      "path": "./examples/fly-workload-identity/tsconfig.json"
+    },
+    {
       "path": "./examples/fly-website-vite/tsconfig.json"
     },
     {
