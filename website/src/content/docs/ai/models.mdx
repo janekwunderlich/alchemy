@@ -73,7 +73,7 @@ export class Smart extends AI.Model<Smart>()("smart") {}
 export const SmartLive = AIAnthropic.Model(Smart, { model: "claude-opus-5-5" });
 ```
 
-It reads its key from `ANTHROPIC_API_KEY` while the runtime is constructed, so the deploy binds it as a [secret](/environments/secrets). Pass `apiKey` to name it yourself, and `parameters` for what every request is made with:
+By default it reads its key from `ANTHROPIC_API_KEY` while the runtime is constructed, so the deploy binds it as a [secret](/environments/secrets). Pass `apiKey` to name it yourself, and `parameters` for what every request is made with:
 
 ```typescript title="src/models.ts"
 import * as AI from "@alchemy.run/ai";
@@ -104,7 +104,7 @@ export class Fast extends AI.Model<Fast>()("fast") {}
 export const FastLive = AIOpenAI.Model(Fast, { model: "gpt-5.4-mini" });
 ```
 
-It reads its key from `OPENAI_API_KEY` while the runtime is constructed, so the deploy binds it as a [secret](/environments/secrets). Pass `apiKey` to name it yourself, and `parameters` for what every request is made with:
+By default it reads its key from `OPENAI_API_KEY` while the runtime is constructed, so the deploy binds it as a [secret](/environments/secrets). Pass `apiKey` to name it yourself, and `parameters` for what every request is made with:
 
 ```typescript title="src/models.ts"
 import * as AI from "@alchemy.run/ai";
@@ -119,6 +119,61 @@ export const FastLive = AIOpenAI.Model(Fast, {
   parameters: { temperature: 0 },
 });
 ```
+
+## Use workload identity
+
+On a Fly Service, set `workloadIdentity` to use the Machine's [OIDC identity](https://fly.io/docs/security/openid-connect/). The IDs below are public. Use the audience configured for each provider, with a different audience for each trust.
+
+```typescript title="src/models.ts"
+import * as AI from "@alchemy.run/ai";
+import * as AIAnthropic from "@alchemy.run/ai/Anthropic";
+import * as AIOpenAI from "@alchemy.run/ai/OpenAI";
+
+export class Fast extends AI.Model<Fast>()("fast") {}
+export class Smart extends AI.Model<Smart>()("smart") {}
+
+export const FastLive = AIOpenAI.Model(Fast, {
+  model: "gpt-5.4-mini",
+  workloadIdentity: {
+    audience: "https://api.openai.com",
+    identityProviderId: "wip_...",
+    serviceAccountId: "svc_acct_...",
+  },
+});
+
+export const SmartLive = AIAnthropic.Model(Smart, {
+  model: "claude-opus-5-5",
+  workloadIdentity: {
+    audience: "https://api.anthropic.com",
+    organizationId: "00000000-0000-0000-0000-000000000000",
+    federationRuleId: "fdrl_...",
+    serviceAccountId: "svac_...",
+    workspaceId: "wrkspc_...",
+  },
+});
+```
+
+Configure trust before making a request. Use the issuer `https://oidc.fly.io/<org-slug>` and restrict the subject to Machines in the intended app (`<org>:<app>:<machine>`). Grant only the permissions the model needs.
+
+- [OpenAI](https://developers.openai.com/api/docs/guides/workload-identity-federation) needs a custom OIDC provider and a mapping to a project service account.
+- [Anthropic](https://platform.claude.com/docs/en/manage-claude/workload-identity-federation) needs an issuer and a federation rule targeting a service account. Its `serviceAccountId` is an optional check on that target. Specify `workspaceId` when the rule covers more than one workspace.
+
+If you [deploy your own image](/fly/federated-identity#use-your-own-image), pass the Machine's token function explicitly. Both model providers accept it.
+
+```typescript
+import { oidcToken } from "@alchemy.run/fly/Oidc";
+
+export const identity = {
+  oidcToken,
+  audience: "https://api.openai.com",
+  identityProviderId: "wip_...",
+  serviceAccountId: "svc_acct_...",
+};
+```
+
+Pass this object as `workloadIdentity`. The first request asks the selected token source for an assertion and exchanges it directly with [OpenAI](https://developers.openai.com/api/reference/workload-identity-federation) or [Anthropic](https://platform.claude.com/docs/en/manage-claude/wif-reference). Concurrent requests on the same language model share the exchange. The next request near expiry gets a fresh token.
+
+This mode excludes `apiKey` and `apiUrl`. If the selected token source fails, the request fails without trying another identity or an environment key. For local development without OIDC, provide a separate model Layer with an API key.
 
 ## Say what the LLM can take
 

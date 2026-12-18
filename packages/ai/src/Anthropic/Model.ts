@@ -9,8 +9,26 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import {
+  type OidcSource,
+  type WithWorkloadIdentity,
+  identifier,
+  invalidIdentity,
+  validSource,
+  workloadClient,
+} from "../internal/WorkloadIdentity.ts";
 import type { List } from "../Middleware.ts";
 import type { ModelClass, ModelOptions as HarnessOptions } from "../Model.ts";
+
+/** Public identifiers for a preconfigured Anthropic federation trust. */
+export interface WorkloadIdentity extends OidcSource {
+  readonly organizationId: string;
+  readonly federationRuleId: string;
+  /** When specified, must match the rule's service account. */
+  readonly serviceAccountId?: string;
+  /** Required for rules covering multiple workspaces. */
+  readonly workspaceId?: string;
+}
 
 /** Which of Anthropic's models answers, and with what key and parameters. */
 export interface ModelOptions extends HarnessOptions {
@@ -34,8 +52,9 @@ export interface ModelOptions extends HarnessOptions {
 }
 
 /**
- * Back a model with one of Anthropic's. The key is read from
- * `ANTHROPIC_API_KEY` unless you pass one.
+ * Back a model with one of Anthropic's. By default the key comes from
+ * `ANTHROPIC_API_KEY`. Pass `apiKey` to override it or `workloadIdentity` to
+ * authenticate with the host's OIDC identity.
  *
  * **Example:** A model on Anthropic
  * ```typescript
@@ -84,18 +103,56 @@ export const Model = <Self, const Ms extends List = List>(
   model: ModelClass<Self, string, Ms>,
   {
     model: id,
-    apiKey = Config.Redacted("ANTHROPIC_API_KEY"),
+    apiKey,
+    workloadIdentity: identity,
     apiUrl,
     parameters,
     ...harness
-  }: ModelOptions,
+  }: WithWorkloadIdentity<ModelOptions, WorkloadIdentity>,
 ): Layer.Layer<Self, Config.ConfigError> =>
   Layer.unwrap(
     Effect.gen(function* () {
+      const languageModel = AnthropicLanguageModel.layer({ model: id, config: parameters });
+      if (identity !== undefined) {
+        if (
+          apiKey !== undefined ||
+          apiUrl !== undefined ||
+          !validSource(identity) ||
+          !identifier(identity.organizationId) ||
+          !identifier(identity.federationRuleId) ||
+          (identity.serviceAccountId !== undefined && !identifier(identity.serviceAccountId)) ||
+          (identity.workspaceId !== undefined && !identifier(identity.workspaceId))
+        ) {
+          return yield* Effect.fail(invalidIdentity);
+        }
+        return model.layer(
+          languageModel.pipe(
+            Layer.provide(AnthropicClient.layer({})),
+            Layer.provide(
+              workloadClient({
+                audience: identity.audience,
+                oidcToken: identity.oidcToken,
+                endpoint: "https://api.anthropic.com/v1/oauth/token",
+                modelUrl: "https://api.anthropic.com/v1/messages",
+                body: (jwt) => ({
+                  grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+                  assertion: jwt,
+                  federation_rule_id: identity.federationRuleId,
+                  organization_id: identity.organizationId,
+                  service_account_id: identity.serviceAccountId,
+                  workspace_id: identity.workspaceId,
+                }),
+              }),
+            ),
+          ),
+          harness,
+        );
+      }
       // Read here, while the runtime is constructed: that is what binds the secret.
-      const key = Redacted.isRedacted(apiKey) ? apiKey : yield* apiKey;
+      const source = apiKey ?? Config.Redacted("ANTHROPIC_API_KEY");
+      const key = Redacted.isRedacted(source) ? source : yield* source;
       return model.layer(
-        AnthropicLanguageModel.layer({ model: id, config: parameters }).pipe(
+        languageModel.pipe(
           Layer.provide(AnthropicClient.layer({ apiKey: key, apiUrl })),
           Layer.provide(FetchHttpClient.layer),
         ),

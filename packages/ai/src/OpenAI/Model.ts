@@ -9,8 +9,22 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import {
+  type OidcSource,
+  type WithWorkloadIdentity,
+  identifier,
+  invalidIdentity,
+  validSource,
+  workloadClient,
+} from "../internal/WorkloadIdentity.ts";
 import type { List } from "../Middleware.ts";
 import type { ModelClass, ModelOptions as HarnessOptions } from "../Model.ts";
+
+/** Public identifiers for a preconfigured OpenAI federation trust. */
+export interface WorkloadIdentity extends OidcSource {
+  readonly identityProviderId: string;
+  readonly serviceAccountId: string;
+}
 
 /** Which of OpenAI's models answers, and with what key and parameters. */
 export interface ModelOptions extends HarnessOptions {
@@ -34,8 +48,9 @@ export interface ModelOptions extends HarnessOptions {
 }
 
 /**
- * Back a model with one of OpenAI's. The key is read from
- * `OPENAI_API_KEY` unless you pass one.
+ * Back a model with one of OpenAI's. By default the key comes from
+ * `OPENAI_API_KEY`. Pass `apiKey` to override it or `workloadIdentity` to
+ * authenticate with the host's OIDC identity.
  *
  * **Example:** A model on OpenAI
  * ```typescript
@@ -70,18 +85,53 @@ export const Model = <Self, const Ms extends List = List>(
   model: ModelClass<Self, string, Ms>,
   {
     model: id,
-    apiKey = Config.Redacted("OPENAI_API_KEY"),
+    apiKey,
+    workloadIdentity: identity,
     apiUrl,
     parameters,
     ...harness
-  }: ModelOptions,
+  }: WithWorkloadIdentity<ModelOptions, WorkloadIdentity>,
 ): Layer.Layer<Self, Config.ConfigError> =>
   Layer.unwrap(
     Effect.gen(function* () {
+      const languageModel = OpenAiLanguageModel.layer({ model: id, config: parameters });
+      if (identity !== undefined) {
+        if (
+          apiKey !== undefined ||
+          apiUrl !== undefined ||
+          !validSource(identity) ||
+          !identifier(identity.identityProviderId) ||
+          !identifier(identity.serviceAccountId)
+        ) {
+          return yield* Effect.fail(invalidIdentity);
+        }
+        return model.layer(
+          languageModel.pipe(
+            Layer.provide(OpenAiClient.layer({})),
+            Layer.provide(
+              workloadClient({
+                audience: identity.audience,
+                oidcToken: identity.oidcToken,
+                endpoint: "https://auth.openai.com/oauth/token",
+                modelUrl: "https://api.openai.com/v1/responses",
+                body: (jwt) => ({
+                  grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+                  subject_token_type: "urn:ietf:params:oauth:token-type:jwt",
+                  subject_token: jwt,
+                  identity_provider_id: identity.identityProviderId,
+                  service_account_id: identity.serviceAccountId,
+                }),
+              }),
+            ),
+          ),
+          harness,
+        );
+      }
       // Read here, while the runtime is constructed: that is what binds the secret.
-      const key = Redacted.isRedacted(apiKey) ? apiKey : yield* apiKey;
+      const source = apiKey ?? Config.Redacted("OPENAI_API_KEY");
+      const key = Redacted.isRedacted(source) ? source : yield* source;
       return model.layer(
-        OpenAiLanguageModel.layer({ model: id, config: parameters }).pipe(
+        languageModel.pipe(
           Layer.provide(OpenAiClient.layer({ apiKey: key, apiUrl })),
           Layer.provide(FetchHttpClient.layer),
         ),
