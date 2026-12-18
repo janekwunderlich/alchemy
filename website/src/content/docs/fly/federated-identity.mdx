@@ -188,6 +188,55 @@ federated principal can take a few minutes to land, and until it does
 calls fail with a permission error. Retry the first call after a
 deploy.
 
+## Grant access to a Fly app
+
+`Fly.WorkloadIdentityGrant` authorizes one app with OpenAI, Anthropic or
+Tailscale. All Machines in that app share the grant. Put workloads that
+need different permissions in different Fly apps.
+
+For example, deploy a Tailscale identity from a stack with
+`Fly.providers()` and a `TAILSCALE_API_TOKEN` authorized to manage
+federated identities. Copy the app and organization IDs from Fly's
+identity claims.
+
+```typescript
+import * as Fly from "@alchemy.run/fly";
+import * as Effect from "effect/Effect";
+
+const access = Effect.gen(function* () {
+  const grant = yield* Fly.WorkloadIdentityGrant("Tailnet", {
+    app: { org: "example", orgId: "456", name: "example-api", appId: "123" },
+    target: { provider: "tailscale", tailnet: "example.com", tag: "tag:reader" },
+  });
+  return grant.access;
+});
+```
+
+Give the Machine the public client ID, tailnet and tag from the output.
+Keep the admin credential with the deployer. At startup, run
+`Fly.enrollTailscale` after starting `tailscaled`. It checks the existing
+connection before requesting a Machine token for a new login.
+
+```typescript
+import { enrollTailscale } from "@alchemy.run/fly/Tailscale";
+import { NodeRuntime, NodeServices } from "@effect/platform-node";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+
+Effect.gen(function* () {
+  yield* enrollTailscale({
+    clientId: yield* Config.String("TS_CLIENT_ID"),
+    tailnet: yield* Config.String("TS_TAILNET"),
+    tag: yield* Config.String("TS_TAG"),
+  });
+}).pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain);
+```
+
+Destroying the resource revokes a grant created by that stack. Existing
+external grants stay read-only. Remove enrolled devices separately.
+The [workload identity example](https://github.com/alchemy-run/alchemy/tree/main/examples/fly-workload-identity)
+covers image requirements, drift checks and model provider setup.
+
 ## Where next
 
 - [Identity Federation](/infrastructure-as-effects/identity-federation)

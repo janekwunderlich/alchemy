@@ -11,10 +11,10 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b",
-    "deploy": "alchemy deploy",
-    "test": "bun test"
+    "deploy": "alchemy deploy"
   },
   "dependencies": {
+    "@alchemy.run/fly": "workspace:*",
     "@effect/platform-node": "catalog:",
     "alchemy": "workspace:*",
     "effect": "catalog:"
